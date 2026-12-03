@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eye and Face-Based Touchless Scroller</title>
+<meta name="description" content="Scroll a page hands-free with head pose, gaze and blink detection, plus a fatigue alert. MediaPipe Face Landmarker in the browser.">
+<style>
+:root{--bg:#0f1115;--card:#181b22;--text:#e8eaf0;--muted:#9aa3b2;--accent:#7cc4ff;--line:#2a2f3a}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
+.wrap{max-width:960px;margin:0 auto;padding:40px 20px}
+h1{font-size:clamp(2rem,5.5vw,3.2rem);margin:0 0 10px;letter-spacing:-.02em}h1 span{color:var(--accent)}
+.lead{font-size:1.15rem;color:var(--muted);max-width:680px;margin:0 0 24px}
+button,.btn{font:inherit;cursor:pointer;border-radius:10px;padding:12px 22px;font-weight:600;color:var(--text);background:var(--card);border:1px solid var(--line)}
+.primary{background:var(--accent);color:#08202f;font-size:1.05rem;border:0}.primary:disabled{opacity:.6;cursor:wait}
+a.btn{text-decoration:none;display:inline-block}
+#msg{margin:14px 0 0;color:var(--muted);min-height:1.5em}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin:34px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.card .ic{font-size:1.8rem}.card h3{margin:6px 0 4px;font-size:1.05rem}.card p{margin:0;color:var(--muted);font-size:.95rem}
+.note{color:var(--muted);font-size:.95rem}.note li{margin-bottom:6px}
+footer{margin-top:40px;padding-top:20px;border-top:1px solid var(--line);color:var(--muted);font-size:.9rem;display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between}
+[hidden]{display:none!important}
+#art{max-width:720px;margin:0 auto;padding:30px 20px 400px}
+#art h2{margin-top:40px;color:var(--accent)}#art p{color:#cfd5e0}
+#panel{position:fixed;top:10px;right:10px;width:280px;background:rgba(24,27,34,.95);border:1px solid var(--line);border-radius:12px;padding:12px;z-index:50}
+#state{font-size:1.2rem;font-weight:700;margin-bottom:6px}
+#hud{font:12px/1.5 ui-monospace,monospace;color:var(--muted);margin:0 0 8px;white-space:pre-wrap}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.row button{padding:6px 10px;font-size:.85rem}
+.row button.on{background:var(--accent);color:#08202f;border-color:var(--accent)}
+#pvbox{position:fixed;left:10px;bottom:10px;width:min(240px,40vw);border:1px solid var(--line);border-radius:10px;overflow:hidden;z-index:50;background:#000}
+#pv{width:100%;display:block}
+#alert{position:fixed;top:0;left:0;right:0;background:#c62828;color:#fff;text-align:center;font-weight:700;padding:14px;z-index:90}
+</style>
+</head>
+<body>
+<main class="wrap" id="landing">
+  <h1>Eye and Face-Based <span>Touchless Scroller</span></h1>
+  <p class="lead">Scroll a page without touching anything. Head pose, gaze and blink detection control the scrolling, and a fatigue alert warns you when your eyes are getting tired.</p>
+  <button class="primary" id="start">Try it now</button>
+  <a class="btn" href="https://github.com/khuhroyasin/eye-face-scroller" target="_blank" rel="noopener">View on GitHub</a>
+  <p id="msg"></p>
+  <div class="grid">
+    <div class="card"><div class="ic">🙂</div><h3>Head pose</h3><p>Tilt your head down to scroll down, up to scroll up. Tilt more for more speed.</p></div>
+    <div class="card"><div class="ic">👀</div><h3>Gaze (experimental)</h3><p>Look toward the bottom or top of the screen to scroll.</p></div>
+    <div class="card"><div class="ic">😑</div><h3>Long blink</h3><p>A deliberate blink of about one second turns scrolling on or off. Blinks are found with the Eye Aspect Ratio.</p></div>
+    <div class="card"><div class="ic">😴</div><h3>Fatigue alert</h3><p>Warns on long eye closure, high PERCLOS or frequent yawning.</p></div>
+  </div>
+  <ul class="note">
+    <li><b>How to start:</b> after the camera opens, look at the center of the screen for two seconds. That calibrates the system to you.</li>
+    <li><b>Web vs desktop:</b> this web demo scrolls its own page. The Python desktop version in the GitHub repository can scroll any window on your computer.</li>
+    <li><b>Privacy:</b> camera video is processed only in your browser and is never uploaded.</li>
+    <li><b>Best on:</b> desktop Chrome or Edge, with your face well lit. The fatigue alerts are simple heuristics, not medical advice.</li>
+  </ul>
+  <footer><span>Built by Muhammad Yaseen Ali</span><a style="color:var(--accent)" href="https://github.com/khuhroyasin/eye-face-scroller" target="_blank" rel="noopener">Source code</a></footer>
+</main>
+
+<section id="app" hidden>
+  <div id="alert" hidden></div>
+  <div id="panel">
+    <div id="state">…</div>
+    <pre id="hud"></pre>
+    <div class="row"><button data-m="1" class="on">Head</button><button data-m="2">Gaze</button><button data-m="3">Both</button></div>
+    <div class="row"><button id="tog">Scroll: ON</button><button id="cal">Recalibrate</button><button id="stop">Stop</button></div>
+  </div>
+  <div id="pvbox"><canvas id="pv"></canvas></div>
+  <article id="art"><h1>Scroll test page</h1><p>Tilt your head down to scroll down, and up to scroll back. This is long on purpose.</p></article>
+</section>
+<video id="cam" playsinline muted style="position:absolute;width:1px;height:1px;opacity:0"></video>
+
+<script type="module">
+import {FaceLandmarker, FilesetResolver} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+const MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+const $ = id => document.getElementById(id);
+const CAL_N = 45, EAR_RATIO = .72, HEAD = [.05,.20], GAZE = [.04,.12], YAW_LIM = .10, MAXPX = 22, SM = .35;
+const MICRO = 1.5, WIN = 60, PERCLOS_T = .25, YAWN_MAR = .55, YAWN_SEC = 1.2, YAWNS_T = 3;
+const R = [33,160,158,133,153,144], L = [362,385,387,263,373,380];
+const video = $("cam"), pv = $("pv"), pc = pv.getContext("2d");
+let fl, stream, running = false, lastT = -1, actx, f = null, vw = 640, vh = 480;
+let cal, base, calibrating = true, earTh = .2, sm = null, mode = 1, on = true;
+let closedSince = null, samples = [], blinks = [], yawns = [], mouthSince = null, yawnLatch = false;
+const lastAlert = {}, alertS = {msg:"", until:0};
+
+const d = (a,b) => Math.hypot(a[0]-b[0], a[1]-b[1]);
+const P = i => [f[i].x*vw, f[i].y*vh];
+const ear = idx => { const p = idx.map(P); return (d(p[1],p[5]) + d(p[2],p[4])) / (2*d(p[0],p[3]) + 1e-6); };
+const ramp = (v,[dead,full]) => { const a = Math.abs(v); return a <= dead ? 0 : Math.sign(v)*Math.min(1,(a-dead)/(full-dead)); };
+const sorted = a => [...a].sort((x,y) => x-y);
+const median = a => sorted(a)[Math.floor(a.length/2)];
+const pctl = (a,p) => sorted(a)[Math.floor((a.length-1)*p)];
+function beep(fr=1000, ms=250){ try{ const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = fr; g.gain.value = .08; o.connect(g); g.connect(actx.destination); o.start(); setTimeout(() => o.stop(), ms); }catch(e){} }
+function trigger(kind, msg, cd, now){ alertS.msg = msg; alertS.until = now+4; if(now-(lastAlert[kind]||0) > cd){ lastAlert[kind] = now; beep(); } }
+function resetCal(){ cal = {pitch:[], yaw:[], gaze:[], ear:[]}; base = null; calibrating = true; sm = null; }
+resetCal();
+
+// long page to scroll
+const TXT = ["Touchless interfaces let people control a computer without touching a mouse, keyboard or screen.", "They are useful when your hands are busy or dirty, in clean rooms, while cooking, or for people who find a mouse hard to use.", "Computer vision finds landmarks on your face, and simple geometry turns them into signals such as head tilt, gaze direction and eye openness.", "The Eye Aspect Ratio compares the height of the eye with its width. It drops sharply during a blink and stays low while the eyes are closed."];
+$("art").insertAdjacentHTML("beforeend", Array.from({length:14}, (_,i) => `<h2>Section ${i+1}</h2>` + TXT.map(t => `<p>${t}</p>`).join("")).join(""));
+
+function headRatios(){
+  const nose = P(1), chin = P(152), a = P(33), b = P(263), lc = P(234), rc = P(454), ey = (a[1]+b[1])/2;
+  return {pitch:(nose[1]-ey)/(chin[1]-ey+1e-6), yaw:(nose[0]-(lc[0]+rc[0])/2)/(Math.abs(rc[0]-lc[0])+1e-6)};
+}
+function gazeV(){
+  let v = 0;
+  for(const [i,a,b] of [[468,33,133],[473,362,263]]){ const c = P(i), pa = P(a), pb = P(b); v += (c[1]-(pa[1]+pb[1])/2)/(d(pa,pb)+1e-6); }
+  return v/2;
+}
+
+function frame(){
+  const now = performance.now()/1000; vw = video.videoWidth; vh = video.videoHeight;
+  if(pv.width !== vw){ pv.width = vw; pv.height = vh; }
+  pc.save(); pc.translate(vw,0); pc.scale(-1,1); pc.drawImage(video,0,0,vw,vh); pc.restore();
+  const res = fl.detectForVideo(video, performance.now());
+  f = res.faceLandmarks && res.faceLandmarks[0];
+  let state = "NO FACE", s = 0, e = 0, mar = 0, hd = 0, gd = 0, rate = null, perclos = 0;
+
+  if(f){
+    pc.fillStyle = "#7cc4ff";
+    [...R,...L,468,473,1].forEach(i => { pc.beginPath(); pc.arc((1-f[i].x)*vw, f[i].y*vh, 2.5, 0, 7); pc.fill(); });
+    e = (ear(R)+ear(L))/2; mar = d(P(13),P(14))/(d(P(78),P(308))+1e-6);
+    const hr = headRatios(), raw = {pitch:hr.pitch, yaw:hr.yaw, gaze:gazeV()};
+    sm = sm ? Object.fromEntries(Object.keys(raw).map(k => [k, SM*raw[k]+(1-SM)*sm[k]])) : raw;
+
+    if(calibrating){
+      state = "CALIBRATING " + Math.round(cal.pitch.length/CAL_N*100) + "%";
+      ["pitch","yaw","gaze"].forEach(k => cal[k].push(sm[k])); cal.ear.push(e);
+      if(cal.pitch.length >= CAL_N){
+        base = {pitch:median(cal.pitch), yaw:median(cal.yaw), gaze:median(cal.gaze)};
+        earTh = Math.max(.12, EAR_RATIO*pctl(cal.ear,.75)); calibrating = false;
+      }
+    } else {
+      const closed = e < earTh;
+      if(closed){
+        if(closedSince === null) closedSince = now;
+        if(now-closedSince >= MICRO) trigger("micro", "WAKE UP! Eyes closed too long", 2.5, now);
+      } else if(closedSince !== null){
+        const dur = now-closedSince;
+        if(dur >= .05 && dur < .5) blinks.push(now);
+        else if(dur >= .6 && dur < 1.4){ on = !on; $("tog").textContent = "Scroll: " + (on ? "ON" : "OFF"); beep(on ? 1400 : 600, 120); }
+        closedSince = null;
+      }
+      samples.push([now, closed]);
+      while(samples.length && now-samples[0][0] > WIN) samples.shift();
+      while(blinks.length && now-blinks[0] > WIN) blinks.shift();
+      const span = samples.length ? now-samples[0][0] : 0;
+      perclos = samples.filter(x => x[1]).length / Math.max(1, samples.length);
+      if(span >= 10) rate = blinks.length*60/Math.min(WIN, span);
+      if(span >= 30 && perclos >= PERCLOS_T) trigger("perclos", `FATIGUE: eyes closing often (${Math.round(perclos*100)}%)`, 30, now);
+      if(mar > YAWN_MAR){ mouthSince = mouthSince || now; if(now-mouthSince >= YAWN_SEC && !yawnLatch){ yawns.push(now); yawnLatch = true; } }
+      else { mouthSince = null; yawnLatch = false; }
+      while(yawns.length && now-yawns[0] > 300) yawns.shift();
+      if(yawns.length >= YAWNS_T) trigger("yawn", "FATIGUE: frequent yawning. Take a break!", 60, now);
+
+      hd = (sm.pitch-base.pitch)/(Math.abs(base.pitch)+1e-6); gd = sm.gaze-base.gaze;
+      const hs = ramp(hd,HEAD), gs = ramp(gd,GAZE);
+      const want = mode === 1 ? hs : mode === 2 ? gs : Math.max(-1, Math.min(1, hs+gs));
+      if(Math.abs(sm.yaw-base.yaw) > YAW_LIM) state = "AWAY";
+      else if(closed) state = "EYES CLOSED";
+      else if(!on) state = "SCROLL OFF";
+      else { s = want; state = s ? (s > 0 ? "SCROLLING ▼" : "SCROLLING ▲") : "READY"; if(s) window.scrollBy(0, s*MAXPX); }
+    }
+  } else { closedSince = null; mouthSince = null; yawnLatch = false; }
+
+  $("state").textContent = state;
+  $("hud").textContent = calibrating ? "Look at the center of the screen" :
+    `EAR ${e.toFixed(2)} (closed < ${earTh.toFixed(2)})\nHead ${hd>=0?"+":""}${hd.toFixed(2)}  Gaze ${gd>=0?"+":""}${gd.toFixed(2)}\nBlinks/min ${rate === null ? "--" : Math.round(rate)}  PERCLOS ${Math.round(perclos*100)}%\nYawns (5 min) ${yawns.length}`;
+  const al = $("alert"); al.hidden = now >= alertS.until; al.textContent = alertS.msg;
+}
+function loop(){
+  if(!running) return;
+  if(video.readyState >= 2 && video.currentTime !== lastT){ lastT = video.currentTime; frame(); }
+  requestAnimationFrame(loop);
+}
+
+document.querySelectorAll("[data-m]").forEach(b => b.onclick = () => { mode = +b.dataset.m; document.querySelectorAll("[data-m]").forEach(x => x.classList.toggle("on", x === b)); });
+$("tog").onclick = () => { on = !on; $("tog").textContent = "Scroll: " + (on ? "ON" : "OFF"); };
+$("cal").onclick = resetCal;
+const msg = t => $("msg").textContent = t;
+$("start").onclick = async () => {
+  $("start").disabled = true; msg("Starting camera…");
+  try{ actx = new (window.AudioContext || window.webkitAudioContext)(); }catch(e){}
+  try{ stream = await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280}, height:{ideal:720}, facingMode:"user"}, audio:false}); }
+  catch(e){ msg("Camera access was blocked. Please allow it in your browser and try again."); $("start").disabled = false; return; }
+  video.srcObject = stream; await video.play();
+  try{
+    if(!fl){
+      msg("Loading face tracking model…");
+      const fs = await FilesetResolver.forVisionTasks(WASM);
+      const o = dl => ({baseOptions:{modelAssetPath:MODEL, delegate:dl}, runningMode:"VIDEO", numFaces:1, minFaceDetectionConfidence:.6, minFacePresenceConfidence:.6, minTrackingConfidence:.6});
+      try{ fl = await FaceLandmarker.createFromOptions(fs, o("GPU")); } catch(e){ fl = await FaceLandmarker.createFromOptions(fs, o("CPU")); }
+    }
+  }catch(e){ msg("Could not load the face tracking model. Check your internet connection and try again."); $("start").disabled = false; return; }
+  resetCal(); $("landing").hidden = true; $("app").hidden = false; $("start").disabled = false; msg("");
+  window.scrollTo(0,0); running = true; loop();
+};
+$("stop").onclick = () => { running = false; stream && stream.getTracks().forEach(t => t.stop()); $("app").hidden = true; $("landing").hidden = false; window.scrollTo(0,0); };
+</script>
+</body>
+</html>
